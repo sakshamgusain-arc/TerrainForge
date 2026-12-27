@@ -1,9 +1,10 @@
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+
 import{createNoise2D} from 'simplex-noise';
 import alea from 'alea';
 
 import * as THREE from 'three';
 import './style.css';
-import { FlakesTexture } from 'three/examples/jsm/Addons.js';
 
 // Create the 3D world
 const scene = new THREE.Scene();
@@ -13,6 +14,9 @@ scene.fog=new THREE.Fog(
   80,
   220
 );
+const worldGroup=new THREE.Group();
+scene.add(worldGroup);
+let currentTerrainMaterial;
 
 // Create the camera
 const camera = new THREE.PerspectiveCamera(
@@ -31,26 +35,52 @@ const renderer = new THREE.WebGLRenderer({
     antialias: true
 });
 renderer.shadowMap.enabled=true;
-renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.shadowMap.type=THREE.PCFShadowMap;
 
 renderer.setSize(window.innerWidth, window.innerHeight);
 document.body.appendChild(renderer.domElement);
+const controls=new OrbitControls(
+  camera,
+  renderer.domElement
+);
+controls.enableDamping=true;
+controls.dampingFactor=0.05;
+controls.minDistance=25;
+controls.maxDistance=220;
+controls.maxPolarAngle=Math.PI/2;
 
-// Create a cube
+function generateWorld(seed,mountainHeight){
+
+worldGroup.traverse((object) => {
+
+    if (object.isMesh) {
+        object.geometry.dispose();
+        object.material.dispose();
+
+        if (object.isInstancedMesh) {
+            object.dispose();
+        }
+    }
+});
+
+worldGroup.clear();
+
+  const noise2D=createNoise2D(alea(seed));
+
 const geometry=new THREE.PlaneGeometry(
   100,100,100,100
 );
 geometry.rotateX(-Math.PI/2);
-const seed = 'worldforge-002';
-const noise2D=createNoise2D(alea(seed));
+
+
 
 const vertices=geometry.attributes.position;
 
 for(let i=0;i<vertices.count;i++){
   const x=vertices.getX(i);
   const z=vertices.getZ(i);
-  
-  const mountains =noise2D(x*0.025,z*0.025)*12;
+
+  const mountains =noise2D(x*0.025,z*0.025)*mountainHeight;
   const hills = noise2D(x*0.05,z*0.05)*6;
   const details = noise2D(x*0.1,z*0.1)*2;
   const height=mountains + hills+details;
@@ -93,8 +123,13 @@ const material= new THREE.MeshStandardMaterial({
   wireframe:false
 });
 
+currentTerrainMaterial = material;
+
+material.wireframe =
+    document.getElementById('wireframe').checked;
+
 const terrain=new THREE.Mesh(geometry,material);
-scene.add(terrain);
+worldGroup.add(terrain);
 const waterGeometry = new THREE.PlaneGeometry(100, 100);
 
 waterGeometry.rotateX(-Math.PI / 2);
@@ -110,7 +145,7 @@ const water = new THREE.Mesh(
     waterMaterial
 );
 water.position.y = -5;
-scene.add(water);
+worldGroup.add(water);
 const trunkGeometry=new THREE.CylinderGeometry(
   0.12,0.18,1.5,6
 );
@@ -192,8 +227,13 @@ for (let i = 0; i < treeCount; i++) {
 trunks.instanceMatrix.needsUpdate = true;
 leaves.instanceMatrix.needsUpdate = true;
 
-scene.add(trunks);
-scene.add(leaves);
+worldGroup.add(trunks);
+worldGroup.add(leaves);
+terrain.receiveShadow=true;
+terrain.castShadow=true;
+trunks.castShadow=true;
+leaves.castShadow=true;
+}
 
 //sunlight
 const light=new THREE.DirectionalLight(
@@ -201,15 +241,16 @@ const light=new THREE.DirectionalLight(
 );
 light.position.set(50,80,30);
 scene.add(light);
-light.castShahdow=true;
+light.castShadow=true;
 light.shadow.mapSize.set(1024,1024);
 light.shadow.camera.left=-75;
 light.shadow.camera.right=75;
-light.shadow.top=75;
-light.shadow.bottom=-75;
+light.shadow.camera.top=75;
+light.shadow.camera.bottom=-75;
 light.shadow.camera.near=1;
 light.shadow.camera.far=200;
-light.shadow.normalBiass=0.1;
+light.shadow.normalBias=0.1;
+light.shadow.camera.updateProjectionMatrix();
 
 //Natural environment lightning
 const ambientLight=new THREE.HemisphereLight(
@@ -233,17 +274,58 @@ sun.position.set(-50,50,-70);
 scene.add(sun);
 light.position.copy(sun.position);
 
+const sunlightSlider = document.getElementById('sunlight');
+
+sunlightSlider.addEventListener('input', () => {
+   light.intensity = Number(sunlightSlider.value);
+});
+const wireframeToggle = document.getElementById('wireframe');
+wireframeToggle.addEventListener('change', () => {
+    currentTerrainMaterial.wireframe = wireframeToggle.checked;
+});
+
+const seedInput = document.getElementById('seed');
+
+const heightInput =
+    document.getElementById('mountain-height');
+
+const generateButton =
+    document.getElementById('generate-world');
+
+function regenerate() {
+
+    const seed = seedInput.value;
+
+    const mountainHeight = Number(heightInput.value);
+
+    generateWorld(seed, mountainHeight);
+}
+
+generateButton.addEventListener('click', regenerate);
+
+heightInput.addEventListener('input', () => {
+    document.getElementById('height-value').textContent =
+        heightInput.value;
+});
+
+heightInput.addEventListener('change', regenerate);
+
+regenerate();
+
+window.addEventListener('resize',()=>{
+  camera.aspect=
+         window.innerWidth/window.innerHeight;
+         camera.updateProjectionMatrix();
+         renderer.setSize(
+          window.innerWidth,
+          window.innerHeight
+         );
+});
 // Animate the cube
 function animate() {
     requestAnimationFrame(animate);
+    controls.update();
     renderer.render(scene, camera);
 }
-terrain.receiveShadow=true;
-terrain.castShadow=true;
-trunks.castshadow=true;
-leaves.castshadow=true;
 
 animate();
-
-
-
